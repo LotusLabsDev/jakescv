@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+@theme {
+  --radius-control: 10px;
+  --color-workspace: #1a1319;
+  --color-editor: #241a23;
+  --color-hover: #342431;
+  --color-ink: #f6edf4;
+  --color-muted: #d0b2c7;
+  --color-line: #473244;
+  --color-control: #8b647e;
+  --color-accent: #f0a7c9;
+  --color-accent-hover: #f8bbd8;
+  --color-accent-ink: #311626;
+  --color-danger: #ffc0bf;
+  --color-danger-surface: #432330;
+}
+
+@font-face {
+  font-family: Tinos;
+  src: url('./fonts/Tinos-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Tinos;
+  src: url('./fonts/Tinos-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Tinos;
+  src: url('./fonts/Tinos-Italic.ttf') format('truetype');
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Tinos;
+  src: url('./fonts/Tinos-BoldItalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-workspace);
+    scrollbar-color: var(--color-control) var(--color-workspace);
+  }
+
+  body {
+    min-width: 280px;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .button {
+    @apply inline-flex min-h-11 min-w-0 items-center justify-center rounded-control border border-transparent px-2.5 text-center text-sm font-medium disabled:cursor-default disabled:opacity-50 sm:px-3;
+  }
+
+  .button-secondary {
+    @apply border-control text-ink hover:bg-hover;
+  }
+
+  .button-primary {
+    @apply bg-accent font-semibold text-accent-ink hover:bg-accent-hover;
+  }
+
+  .field {
+    @apply block min-h-11 w-full rounded-control border border-control bg-workspace px-3 py-2 text-base font-normal text-ink placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-offset-0 sm:text-sm;
+  }
+
+  .text-button {
+    @apply inline-flex min-h-11 items-center gap-2 rounded-control px-2 text-sm font-medium hover:bg-hover;
+  }
+}
+
+.paper-frame {
+  container-type: inline-size;
+}
+
+.resume-paper {
+  padding: 6.863cqw 7.843cqw;
+  color-scheme: light;
+  font-family: Tinos, 'Times New Roman', serif;
+  font-size: 1.716cqw;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.resume-name {
+  font-size: 4.412cqw;
+  line-height: 1.05;
+}
+
+.resume-contact {
+  margin-top: 0.49cqw;
+  font-size: 1.471cqw;
+  white-space: pre-wrap;
+}
+
+.resume-paper a:hover,
+.resume-paper a:focus-visible {
+  outline-color: #30633e;
+  text-decoration: underline;
+}
+
+.resume-section {
+  margin-top: var(--resume-section-gap);
+}
+
+.resume-section-title {
+  text-transform: uppercase;
+}
+
+.resume-section-rule {
+  padding-bottom: 0.16cqw;
+  border-bottom: 0.09cqw solid currentColor;
+}
+
+.resume-entry,
+.resume-text {
+  margin-top: var(--resume-entry-gap);
+}
+
+.resume-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.634cqw;
+}
+
+.resume-aside {
+  flex: 0 0 32%;
+  text-align: right;
+}
+
+.resume-bullets {
+  margin-top: var(--resume-bullets-gap);
+  padding-left: 2.7cqw;
+}
