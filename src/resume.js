@@ -176,6 +176,17 @@ export function inlineParts(text) {
   return styledParts(Lexer.lexInline(text, { gfm: false }))
 }
 
+export function plainText(text) {
+  return inlineParts(text).map((part) => part.text).join('')
+}
+
+export function wholeFieldLink(text) {
+  const [token, ...rest] = Lexer.lexInline(text.trim(), { gfm: false })
+  return token?.type === 'link' && !rest.length && linkDestination(token.href)
+    ? { label: token.text, url: token.href }
+    : null
+}
+
 const optionalLinkPrefix = /^(https:\/\/|mailto:|emailto:|tel:|phoneto:)/i
 
 export function linkDestination(text) {

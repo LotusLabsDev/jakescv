@@ -1,3 +1,5 @@
+import { plainText } from './resume.js'
+
 const months = 'january february march april may june july august september october november december'.split(' ')
 const unknown = -1
 
@@ -24,22 +26,45 @@ function dateRank(date) {
   return calendarRank(named[2], month + 1)
 }
 
-function dateRange(date) {
-  const single = dateRank(date)
-  if (single !== unknown) return { start: single, end: single }
+export function parseDateRange(date) {
+  if (!date.trim() || dateRank(date) !== unknown) return { start: date.trim(), end: '' }
 
   for (const separator of date.matchAll(/[-\u2013\u2014]|\s+to\s+/gi)) {
-    const start = dateRank(date.slice(0, separator.index))
-    const end = dateRank(date.slice(separator.index + separator[0].length))
-    if (start !== unknown && end !== unknown) return { start, end }
+    const start = date.slice(0, separator.index).trim()
+    const end = date.slice(separator.index + separator[0].length).trim()
+    if (dateRank(start) !== unknown && dateRank(end) !== unknown) return { start, end }
   }
 
-  return { start: unknown, end: unknown }
+  return null
+}
+
+export function entryDateRange(entry) {
+  const range = entry.dateRange
+  if (range === null) return null
+  if (typeof range?.start === 'string' && typeof range?.end === 'string') return range
+  return parseDateRange(entry.date)
+}
+
+export function formatDateRange({ start, end }) {
+  return [start.trim(), end.trim()].filter(Boolean).join(' \u2013 ')
+}
+
+export function entryDate(entry) {
+  const range = entryDateRange(entry)
+  return range ? formatDateRange(range) : entry.date
+}
+
+function dateRanks(entry) {
+  const range = entryDateRange(entry) ?? parseDateRange(plainText(entry.date))
+  if (!range) return { start: unknown, end: unknown }
+  const start = dateRank(range.start)
+  const end = dateRank(range.end)
+  return { start, end: end === unknown ? start : end }
 }
 
 export function sortEntriesByDate(entries) {
   return entries
-    .map((entry) => ({ entry, ...dateRange(entry.date) }))
+    .map((entry) => ({ entry, ...dateRanks(entry) }))
     .sort((a, b) => b.end - a.end || b.start - a.start)
     .map(({ entry }) => entry)
 }

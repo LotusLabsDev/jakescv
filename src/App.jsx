@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, ChevronDown, Italic, Link2, Minus, Plus, Trash2, Underline } from 'lucide-react'
-import { sortEntriesByDate } from './entry-order.js'
+import { entryDate, entryDateRange, formatDateRange, parseDateRange, sortEntriesByDate } from './entry-order.js'
 import { formatSelection, linkSelection } from './inline-formatting.js'
 import ResumePreview from './ResumePreview.jsx'
-import { blankEntry, contactParts, emptyResume, entryKeys, fieldDefinitions, loadResume, redundantLinkPrefixes, storageKey, visibleSections } from './resume.js'
-import { getResumeLayout, layoutFields } from './resume-layout.js'
+import { blankEntry, contactParts, emptyResume, entryKeys, fieldDefinitions, loadResume, plainText, redundantLinkPrefixes, storageKey, visibleSections, wholeFieldLink } from './resume.js'
+import { getResumeLayout, layoutFields, paperSizes } from './resume-layout.js'
 import { usePreviewViewport } from './preview-viewport.js'
 
 const [headerAlignment, ...documentLayoutFields] = layoutFields
@@ -22,10 +22,14 @@ export default function App() {
   const [status, setStatus] = useState(null)
   const [busy, setBusy] = useState('')
   const [saved, setSaved] = useState(true)
+  const [pagination, setPagination] = useState(null)
   const picker = useRef(null)
   const hasContent = Boolean(resume.name.trim() || contactParts(resume.contact).length || visibleSections(resume).length)
   const layout = getResumeLayout(resume)
-  const preview = usePreviewViewport(resume, mobileView)
+  const paper = paperSizes[layout.paperSize]
+  const preview = usePreviewViewport(pagination, paper, mobileView)
+  const pageCount = hasContent ? pagination?.count : null
+  const laterSection = hasContent ? pagination?.sections[0] : null
 
   useEffect(() => {
     try {
@@ -120,23 +124,28 @@ export default function App() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-workspace text-ink">
       <header className="shrink-0 border-b border-line bg-editor">
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-2 pl-3">
           <h1 className="font-brand text-base font-normal text-accent"><span className="font-semibold">jakescv</span> builder</h1>
           <PreviewControls preview={preview} mobileView={mobileView} />
           <div className="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
-            <button className="button shrink-0 text-muted hover:bg-hover hover:text-ink" type="button"
-              disabled={busy === 'import' || !hasContent} onClick={() => replaceResume(emptyResume(), 'Blank resume created.')}>
-              Start blank
-            </button>
+            <ConfirmButton label="Start blank" className="button shrink-0" idleClassName="text-muted hover:bg-hover hover:text-ink"
+              disabled={busy === 'import' || !hasContent} onConfirm={() => replaceResume(emptyResume(), 'Blank resume created.')} />
             <input hidden ref={picker} type="file" accept=".pdf,application/pdf" onChange={handleImport} />
             <button className="button button-secondary flex-1 sm:flex-none" type="button" onClick={() => picker.current.click()} disabled={Boolean(busy)}>
               {busy === 'import' ? 'Importing…' : 'Import PDF'}
             </button>
+            {pageCount && <span className="shrink-0 whitespace-nowrap text-xs text-muted" role="status"
+              title="Estimated from the live preview">{pageCount} {pageCount === 1 ? 'page' : 'pages'}</span>}
             <button className="button button-primary flex-1 sm:flex-none" type="button" onClick={handleExport} disabled={Boolean(busy) || !hasContent}>
               {busy === 'export' ? 'Exporting…' : 'Export PDF'}
             </button>
           </div>
         </div>
+        {laterSection && (
+          <p className="px-2 pb-2 text-right text-xs text-muted" role="status">
+            {laterSection.name} starts on page {laterSection.page}.
+          </p>
+        )}
       </header>
 
       <main className="flex min-h-0 flex-1 flex-col">
@@ -178,7 +187,7 @@ export default function App() {
                 ))}
               </EditorSection>
               {resume.sections.map((section, index) => (
-                <EditorSection key={index} title={section.name || 'Untitled section'}
+                <EditorSection key={index} title={plainText(section.name) || 'Untitled section'}
                   open={openSection === index} onToggle={() => toggle(index)} id={index}
                   sectionCount={resume.sections.length} onMove={(step) => moveSection(index, step)}>
                   <SectionFields section={section} sectionIndex={index} onChange={(next) => editSection(index, next)} onRemove={() => {
@@ -209,7 +218,8 @@ export default function App() {
 
           <section ref={preview.viewport} className={`min-h-0 min-w-0 overflow-auto overscroll-contain p-3 focus-visible:outline-offset-[-2px] sm:p-5 ${mobileView === 'preview' ? 'block' : 'hidden'} lg:block`}
             aria-label="Resume preview" tabIndex={0}>
-            <ResumePreview resume={resume} width={preview.paperWidth} />
+            <ResumePreview resume={resume} width={preview.paperWidth} paper={paper} layout={layout}
+              onPagination={setPagination} />
           </section>
         </div>
       </main>
@@ -306,12 +316,32 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
   const [linkRange, setLinkRange] = useState(null)
   const [linkUrl, setLinkUrl] = useState('')
   const [linkError, setLinkError] = useState(false)
+  const existingLink = !rows && value.includes('](') ? wholeFieldLink(value) : null
   const props = { id, value, placeholder, className: 'field', onChange: (event) => {
     setHasSelection(false)
     setLinkRange(null)
     onChange(event.target.value)
   } }
-  const prefixes = rows ? redundantLinkPrefixes(value, splitAtPipes) : []
+  const prefixes = redundantLinkPrefixes(value, splitAtPipes)
+
+  useLayoutEffect(() => {
+    if (!rows || CSS.supports('field-sizing', 'content')) return
+
+    const textarea = textareaRef.current
+    function resize() {
+      textarea.style.height = '0'
+      textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`
+    }
+    resize()
+    let width = textarea.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (width === textarea.clientWidth) return
+      width = textarea.clientWidth
+      resize()
+    })
+    observer.observe(textarea)
+    return () => observer.disconnect()
+  }, [rows, value])
 
   function focusSelection(start, end) {
     requestAnimationFrame(() => {
@@ -332,10 +362,12 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
   }
 
   function openLink() {
-    const { selectionStart: start, selectionEnd: end } = textareaRef.current
+    const field = textareaRef.current
+    const start = rows ? field.selectionStart : 0
+    const end = rows ? field.selectionEnd : value.length
     if (!value.slice(start, end).trim()) return
     setLinkRange({ start, end, value })
-    setLinkUrl('')
+    setLinkUrl(existingLink?.url ?? '')
     setLinkError(false)
     requestAnimationFrame(() => linkInput.current?.focus())
   }
@@ -351,7 +383,10 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
       setLinkRange(null)
       return
     }
-    const result = linkSelection(value, linkRange.start, linkRange.end, linkUrl, splitAtPipes)
+    const label = existingLink?.label
+    const result = label
+      ? linkSelection(label, 0, label.length, linkUrl)
+      : linkSelection(value, linkRange.start, linkRange.end, linkUrl, splitAtPipes)
     if (!result) {
       setLinkError(true)
       linkInput.current?.focus()
@@ -366,7 +401,7 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
     <div className="min-w-0 space-y-1.5" onBlur={(event) => {
       if (linkRange && !event.currentTarget.contains(event.relatedTarget)) setLinkRange(null)
     }}>
-      <div className={rows ? 'flex items-center justify-between gap-1.5' : ''}>
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5">
         <label htmlFor={id} className="block text-[13px] font-semibold">{label}</label>
         {rows && (
           <div className="flex shrink-0 items-center" role="group" aria-label={`${label} formatting`}>
@@ -384,7 +419,16 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
             </button>
           </div>
         )}
+        {!rows && (
+          <button type="button" className="min-h-11 shrink-0 rounded-control px-1 text-xs font-medium text-accent hover:bg-hover disabled:opacity-45"
+            disabled={!value.trim()} aria-label={`${existingLink ? 'Edit' : 'Add'} link for ${label}`}
+            aria-expanded={Boolean(linkRange)} aria-controls={linkRange ? `${id}-link-form` : undefined}
+            onMouseDown={(event) => event.preventDefault()} onClick={linkRange ? dismissLink : openLink}>
+            {existingLink ? 'Edit link' : 'Add link'}
+          </button>
+        )}
       </div>
+      {!rows && <input {...props} ref={textareaRef} aria-describedby={prefixes.length ? `${id}-link-notice` : undefined} />}
       {linkRange && (
         <form id={`${id}-link-form`} aria-label="Insert link" onSubmit={insertLink}
           className="space-y-2 rounded-control border border-control bg-workspace p-2"
@@ -394,9 +438,9 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
               dismissLink()
             }
           }}>
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <input ref={linkInput} type="text" inputMode="url" aria-label="Link destination" placeholder="example.com"
-              className="field min-w-0 flex-1" value={linkUrl} aria-invalid={linkError}
+              className="field min-w-0 flex-1 basis-24" value={linkUrl} aria-invalid={linkError}
               aria-describedby={linkError ? `${id}-link-error` : undefined} onChange={(event) => {
                 setLinkUrl(event.target.value)
                 setLinkError(false)
@@ -407,12 +451,14 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
         </form>
       )}
       {rows
-        ? <textarea {...props} ref={textareaRef} rows={rows} aria-describedby={prefixes.length ? `${id}-link-notice` : undefined}
+        ? <textarea {...props} ref={textareaRef} rows={2}
+          className="field min-h-[calc(2lh+1rem+2px)] field-sizing-content resize-none overflow-hidden"
+          aria-describedby={prefixes.length ? `${id}-link-notice` : undefined}
           onSelect={(event) => {
             const { value, selectionStart, selectionEnd } = event.currentTarget
             setHasSelection(Boolean(value.slice(selectionStart, selectionEnd).trim()))
           }} />
-        : <input {...props} />}
+        : null}
       {prefixes.length > 0 && (
         <p id={`${id}-link-notice`} role="status" className="text-xs leading-relaxed text-muted">
           You can omit {new Intl.ListFormat('en').format(prefixes)}. Links are created automatically.
@@ -422,16 +468,72 @@ function Field({ label, value, onChange, placeholder, rows, splitAtPipes }) {
   )
 }
 
+function EntryDates({ entry, label, onChange }) {
+  const id = useId()
+  const range = entryDateRange(entry)
+
+  function updateRange(next) {
+    onChange({ date: formatDateRange(next), dateRange: next })
+  }
+
+  function toggleMode() {
+    if (range) onChange({ date: entryDate(entry), dateRange: null })
+    else updateRange(parseDateRange(entry.date) ?? { start: entry.date, end: '' })
+  }
+
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5">
+        <span id={id} className="text-[13px] font-semibold">{label}</span>
+        <button type="button" className="min-h-11 shrink-0 rounded-control px-1 text-xs font-medium text-accent hover:bg-hover"
+          onClick={toggleMode}>{range ? 'Custom date' : 'Date range'}</button>
+      </div>
+      {range ? (
+        <div role="group" aria-labelledby={id} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+          <input className="field px-2" aria-label="Start date" placeholder="Start" value={range.start}
+            onChange={(event) => updateRange({ ...range, start: event.target.value })} />
+          <span className="text-sm text-muted" aria-hidden="true">{'\u2013'}</span>
+          <input className="field px-2" aria-label="End date" placeholder="End" value={range.end}
+            onChange={(event) => updateRange({ ...range, end: event.target.value })} />
+        </div>
+      ) : (
+        <input className="field" aria-labelledby={id} value={entry.date}
+          onChange={(event) => onChange({ date: event.target.value, dateRange: null })} />
+      )}
+    </div>
+  )
+}
+
+function ConfirmButton({ label, className, idleClassName = '', disabled, onConfirm, children }) {
+  const [confirming, setConfirming] = useState(false)
+  useEffect(() => {
+    if (!confirming) return
+    if (disabled) {
+      setConfirming(false)
+      return
+    }
+    const timer = setTimeout(() => setConfirming(false), 5000)
+    return () => clearTimeout(timer)
+  }, [confirming, disabled])
+
+  return (
+    <button className={`${className} ${confirming ? 'bg-danger-surface text-danger hover:bg-danger-surface' : idleClassName}`}
+      type="button" disabled={disabled} onClick={() => {
+        if (confirming) {
+          setConfirming(false)
+          onConfirm()
+        } else {
+          setConfirming(true)
+        }
+      }}>
+      {children}
+      <span aria-live="polite">{confirming ? 'Are you sure?' : label}</span>
+    </button>
+  )
+}
+
 function SectionFields({ section, sectionIndex, onChange, onRemove }) {
   const orderId = useId()
-  const [confirmRemove, setConfirmRemove] = useState(false)
-
-  useEffect(() => {
-    if (!confirmRemove) return
-    const timer = setTimeout(() => setConfirmRemove(false), 5000)
-    return () => clearTimeout(timer)
-  }, [confirmRemove])
-
   if (typeof section.text === 'string') {
     const skills = section.name === 'Technical Skills'
 
@@ -440,11 +542,9 @@ function SectionFields({ section, sectionIndex, onChange, onRemove }) {
         <Field label="Section title" value={section.name} onChange={(name) => onChange({ ...section, name })} />
         <Field label={skills ? 'Skills' : 'Content'} value={section.text} onChange={(text) => onChange({ ...section, text })}
           rows={skills ? 4 : 8} placeholder={skills ? 'Languages: JavaScript, Python' : '[LinkedIn](linkedin.com/in/your-name)'} />
-        <button className={`text-button text-danger ${confirmRemove ? 'bg-danger-surface hover:bg-danger-surface' : ''}`} type="button"
-          onClick={confirmRemove ? onRemove : () => setConfirmRemove(true)}>
+        <ConfirmButton label="Remove section" className="text-button text-danger" onConfirm={onRemove}>
           <Trash2 size={15} aria-hidden="true" />
-          <span aria-live="polite">{confirmRemove ? 'Are you sure?' : 'Remove section'}</span>
-        </button>
+        </ConfirmButton>
       </>
     )
   }
@@ -477,7 +577,10 @@ function SectionFields({ section, sectionIndex, onChange, onRemove }) {
         </div>
       )}
       {section.entries.map((entry, index) => {
-        const title = entry.title || `Entry ${index + 1}`
+        const title = plainText(entry.title) || `Entry ${index + 1}`
+        const updateEntry = (changes) => onChange({
+          ...section, entries: section.entries.map((row, i) => i === index ? { ...row, ...changes } : row),
+        })
         return (
           <div key={index} className="space-y-3 border-b border-line pb-4" data-edit-anchor={`section-${sectionIndex}-entry-${index}`}>
             <div className="flex items-center justify-between gap-2">
@@ -500,16 +603,13 @@ function SectionFields({ section, sectionIndex, onChange, onRemove }) {
               </div>
             </div>
             <div className="grid gap-3 min-[420px]:grid-cols-2">
-              {entryKeys.map((key, fieldIndex) => (
-                <Field key={key} label={fields[fieldIndex]} value={entry[key]} onChange={(value) => onChange({
-                  ...section, entries: section.entries.map((row, i) => i === index ? { ...row, [key]: value } : row),
-                })} />
-              ))}
+              {entryKeys.map((key, fieldIndex) => key === 'date'
+                ? <EntryDates key={key} entry={entry} label={fields[fieldIndex]} onChange={updateEntry} />
+                : <Field key={key} label={fields[fieldIndex]} value={entry[key]}
+                  onChange={(value) => updateEntry({ [key]: value })} />)}
             </div>
             <Field label="Bullet points" value={entry.bullets} rows={4} placeholder="One bullet per line"
-              onChange={(bullets) => onChange({
-                ...section, entries: section.entries.map((row, i) => i === index ? { ...row, bullets } : row),
-              })} />
+              onChange={(bullets) => updateEntry({ bullets })} />
           </div>
         )
       })}

@@ -1,8 +1,8 @@
-import { bulletLines, contactParts, inlineParts, pdfDataKey, skillLine, visibleSections } from './resume.js'
-import { getResumeLayout, spacingPresets } from './resume-layout.js'
+import { bulletLines, contactParts, inlineParts, pdfDataKey, plainText, skillLine, visibleSections } from './resume.js'
+import { getResumeLayout, paperSizes, spacingPresets } from './resume-layout.js'
+import { entryDate } from './entry-order.js'
 
 const margins = [48, 42, 48, 42]
-const lineWidth = 612 - margins[0] - margins[2]
 
 function pdfInline(parts) {
   return parts.map(({ text, link, bold, italics, underline }) => link || bold || italics || underline
@@ -11,21 +11,23 @@ function pdfInline(parts) {
 }
 
 function entryColumns(left, right, italics = false) {
+  const inline = Array.isArray(left) ? left : inlineParts(left)
   return right
     ? { columns: [
-      { text: left, italics, width: '*' },
-      { text: right, italics, width: '32%', alignment: 'right' },
+      { text: pdfInline(inline), italics, width: '*' },
+      { text: pdfInline(inlineParts(right)), italics, width: '32%', alignment: 'right' },
     ], columnGap: 10 }
-    : { text: left, italics }
+    : { text: pdfInline(inline), italics }
 }
 
 function entryNodes(entry, project, spacing) {
-  const title = [{ text: entry.title, bold: true }]
+  const title = inlineParts(entry.title).map((part) => ({ ...part, bold: true }))
   if (project && entry.detail) {
-    title.push({ text: entry.title ? ' | ' : '' }, { text: entry.detail, italics: true })
+    title.push({ text: entry.title ? ' | ' : '' }, ...inlineParts(entry.detail).map((part) => ({ ...part, italics: true })))
   }
-  const rows = [entryColumns(title, entry.date)]
-  if ((!project && entry.detail) || entry.location) {
+  const hasDetail = Boolean((!project && entry.detail.trim()) || entry.location.trim())
+  const rows = [entryColumns(title, entryDate(entry))]
+  if (hasDetail) {
     rows.push(entryColumns(project ? '' : entry.detail, entry.location, true))
   }
   const bullets = bulletLines(entry.bullets).map((bullet) => ({ text: pdfInline(inlineParts(bullet)) }))
@@ -35,10 +37,12 @@ function entryNodes(entry, project, spacing) {
   ]
 }
 
-function sectionNodes(section, ruled, spacing) {
+function sectionNodes(section, ruled, spacing, lineWidth) {
+  const anchor = `section-${section.sourceIndex}`
   const heading = {
     stack: [
-      { text: section.name.toUpperCase(), fontSize: 10.5, bold: !ruled },
+      { text: pdfInline(inlineParts(section.name.trim() || 'Untitled section')
+        .map((part) => ({ ...part, text: part.text.toUpperCase() }))), fontSize: 10.5, bold: !ruled, id: anchor },
     ],
     headlineLevel: 1,
     unbreakable: true,
@@ -64,18 +68,21 @@ function sectionNodes(section, ruled, spacing) {
 
 export function pdfDefinition(resume) {
   const contact = pdfInline(contactParts(resume.contact))
-  const name = resume.name.trim()
+  const name = plainText(resume.name).trim()
   const sections = visibleSections(resume)
-  const { headerAlignment, sectionHeadings, spacing } = getResumeLayout(resume)
+  const { headerAlignment, sectionHeadings, spacing, paperSize } = getResumeLayout(resume)
+  const lineWidth = paperSizes[paperSize].width - margins[0] - margins[2]
   return {
-    pageSize: 'LETTER',
+    pageSize: paperSize,
     pageMargins: margins,
     defaultStyle: { font: 'Tinos', fontSize: 10.5, lineHeight: 1.12, color: '#171717' },
     info: { title: name ? `${name} - Resume` : 'Resume', author: name, [pdfDataKey]: JSON.stringify(resume) },
     content: [
-      ...(name ? [{ text: name, fontSize: 27, lineHeight: 1, bold: true, alignment: headerAlignment }] : []),
+      ...(name ? [{ text: pdfInline(inlineParts(resume.name.trim())), fontSize: 27, lineHeight: 1, bold: true, alignment: headerAlignment }] : []),
       ...(contact.length ? [{ text: contact, fontSize: 9, alignment: headerAlignment, margin: [0, 3, 0, 0] }] : []),
-      ...sections.flatMap((section) => sectionNodes(section, sectionHeadings === 'ruled', spacingPresets[spacing])),
+      ...sections.flatMap((section) => sectionNodes(
+        section, sectionHeadings === 'ruled', spacingPresets[spacing], lineWidth,
+      )),
     ],
     pageBreakBefore: (node, page) => node.headlineLevel === 1 && page.getFollowingNodesOnPage().length === 0,
   }

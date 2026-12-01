@@ -37,6 +37,7 @@ test('PDF export includes selectable resume text, links and the editable draft',
     const page = await pdf.getPage(1)
     const lines = extractLines((await page.getTextContent()).items)
     assert.equal(lines[0], draft.name)
+    assert.ok(lines.some((line) => line.includes('Jun 2023 \u2013 Present')))
     assert.ok(lines.includes('TECHNICAL SKILLS'))
     assert.ok(lines.some((line) => line.includes('Developed a Python tool')))
     const annotations = await page.getAnnotations()
@@ -91,6 +92,18 @@ test('labeled web links render in the PDF and round-trip as editable markup', as
       'https://alex.example/work_(archive)',
     ]))
     assert.deepEqual(parseResume((await pdf.getMetadata()).info.Custom[pdfDataKey]), draft)
+  })
+})
+
+test('a linked project name is clickable in the exported PDF', async () => {
+  const project = sampleResume.sections[2]
+  const title = '[Trailhead](https://example.com/trailhead)'
+  const draft = { ...sampleResume, sections: [{ ...project, entries: [{ ...project.entries[0], title }] }] }
+  await checkPdf(pdfDefinition(draft), async (pdf) => {
+    const page = await pdf.getPage(1)
+    assert.ok(extractLines((await page.getTextContent()).items).some((line) => line.startsWith('Trailhead |')))
+    assert.ok((await page.getAnnotations()).some(({ url }) => url === 'https://example.com/trailhead'))
+    assert.equal(parseResume((await pdf.getMetadata()).info.Custom[pdfDataKey]).sections[0].entries[0].title, title)
   })
 })
 
@@ -157,6 +170,29 @@ test('a longer resume keeps its text across page breaks', async () => {
     }
     assert.deepEqual(extracted.slice(-lines.length), lines)
   })
+})
+
+test('paper size changes pagination and section destinations', async () => {
+  const resume = {
+    name: 'Alex',
+    contact: '',
+    sections: [
+      { name: 'Experience', text: Array.from({ length: 48 }, (_, index) => `Achievement ${index + 1}`).join('\n') },
+      { name: 'Technical Skills', text: 'JavaScript, React' },
+    ],
+  }
+  for (const [paperSize, width, height, skillsPage] of [['LETTER', 612, 792, 2], ['A4', 595.28, 841.89, 1]]) {
+    const draft = { ...resume, layout: { paperSize } }
+    await checkPdf(pdfDefinition(draft), async (pdf) => {
+      assert.equal(pdf.numPages, skillsPage)
+      const page = await pdf.getPage(skillsPage)
+      assert.deepEqual(page.view, [0, 0, width, height])
+      const [pageRef] = await pdf.getDestination('section-1')
+      assert.equal(await pdf.getPageIndex(pageRef), skillsPage - 1)
+      assert.ok(extractLines((await page.getTextContent()).items).includes('TECHNICAL SKILLS'))
+      assert.equal(parseResume((await pdf.getMetadata()).info.Custom[pdfDataKey]).layout.paperSize, paperSize)
+    })
+  }
 })
 
 test('image-only PDFs and malformed draft data fail validation', () => {
