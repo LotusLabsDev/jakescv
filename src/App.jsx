@@ -121,7 +121,7 @@ export default function App() {
     <div className="flex h-dvh flex-col overflow-hidden bg-workspace text-ink">
       <header className="shrink-0 border-b border-line bg-editor">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 p-2">
-          <h1 className="text-base font-semibold">CV maker</h1>
+          <h1 className="font-brand text-base font-normal text-accent"><span className="font-semibold">jakescv</span> builder</h1>
           <PreviewControls preview={preview} mobileView={mobileView} />
           <div className="flex w-full items-center gap-1.5 sm:w-auto sm:gap-2">
             <button className="button shrink-0 text-muted hover:bg-hover hover:text-ink" type="button"
